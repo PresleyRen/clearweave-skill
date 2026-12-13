@@ -20,7 +20,7 @@ import clearweave_check as checker
 CUES = (
     ("R11", "analysis_timing",
      r"\b(?:pre[- ]?(?:specified|registered|planned)|post[- ]?hoc|retrospective(?:ly)?|exploratory|"
-     r"(?:before|after) (?:scoring|evaluation|unblinding|data collection))\b|预注册|预先指定|事后|探索性|回顾性", "CW03"),
+     r"(?:before|prior to|after) (?:scoring|evaluation|unblinding|data collection))\b|预注册|预先指定|事后|探索性|回顾性", "CW03"),
     ("R12", "direction",
      r"\b(?:higher|lower|increased?|decreased?|more|fewer|less|outperformed|underperformed)\b|高于|低于|升高|降低|下降|上升", "CW04"),
     ("R13", "written_count",
@@ -107,6 +107,14 @@ def _binding_swaps(original: str, revision: str) -> list[dict]:
     return findings
 
 
+def _cue_inventory(rid: str, hits: list[dict]):
+    cues = [h["cue"].casefold() for h in hits]
+    if rid == "R11":
+        cues = [re.sub(r"^(pre|post)[ -]", r"\1", c.replace("prior to ", "before ")) for c in cues]
+    # Keep the order of written counts, just as R08 does for digits.
+    return cues if rid == "R13" else Counter(cues)
+
+
 def assess(original: str, revision: str) -> dict:
     findings = []
     old_visible, new_visible = _visible(original), _visible(revision)
@@ -114,16 +122,17 @@ def assess(original: str, revision: str) -> dict:
         before = _hits(original, old_visible, pattern)
         after = _hits(revision, new_visible, pattern)
         # Inventory, not merely total count: 'must' -> 'should' remains visible.
-        a = Counter(h["cue"].casefold() for h in before)
-        b = Counter(h["cue"].casefold() for h in after)
-        if a != b:
+        if _cue_inventory(rid, before) != _cue_inventory(rid, after):
             findings.append({"risk_id": rid, "capability": cap, "category": category,
                              "original": before, "revision": after,
-                             "reason": "Cue inventory changed. Check the claim and its scope; a faithful paraphrase may also trigger this candidate."})
+                             "reason": ("Check the written counts and their order against the original claims."
+                                        if rid == "R13" else
+                                        "Cue inventory changed. Check the claim and its scope; a faithful paraphrase may also trigger this candidate.")})
     # A repeated baseline can be made explicit without changing the comparison.
     # Compare sets of named anchors, leaving attachment to individual claims for review.
-    baseline = re.compile(r"(?i:\b(?:over|versus|vs\.?|compared (?:with|to)|relative to)\s+|相比于?|相较于?|优于|低于|高于)"
-                          r"(?P<name>[A-Z][A-Za-z]*[0-9][A-Za-z0-9-]*|[A-Z]{2,}[A-Za-z0-9-]*)(?![A-Za-z0-9_])")
+    baseline = re.compile(r"(?i:\b(?:over|against|versus|vs\.?|compared (?:with|to)|relative to)\s+"
+                          r"(?:(?:direct|the|baseline)\s+)*|相比于?|相较于?|优于|低于|高于)"
+                          r"(?P<name>[A-Z][a-z]*[A-Z0-9][A-Za-z0-9-]*)(?![A-Za-z0-9_])")
     def anchors(visible):
         return sorted({match["name"] for match in baseline.finditer(visible)})
     left, right = anchors(old_visible), anchors(new_visible)

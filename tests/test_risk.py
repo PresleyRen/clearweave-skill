@@ -32,6 +32,18 @@ class RiskTests(unittest.TestCase):
         self.assertNotIn("R14", ids("Studied over time", "Studied later"))
         self.assertFalse(ids("`post hoc higher six over T7`", "`lower two over T6`"))
 
+    def test_order_and_comparator_qualifiers(self):
+        self.assertIn("R13", ids("Four wins and two ties", "Two wins and four ties"))
+        self.assertIn("R14", ids("Against direct SmallNet", "Against direct CNN"))
+        self.assertNotIn("R14", ids("against the baseline CNN", "versus CNN"))
+        self.assertNotIn("R14", ids("Against chance", "Against the clock"))
+
+    def test_timing_spelling_keeps_event_and_direction(self):
+        self.assertFalse(ids("Post hoc test", "Post-hoc test"))
+        self.assertFalse(ids("Before evaluation", "Prior to evaluation"))
+        self.assertIn("R11", ids("Prior to evaluation", "After evaluation"))
+        self.assertIn("R11", ids("Before scoring", "Before unblinding"))
+
     def test_english_negation(self):
         self.assertIn('R01',ids('The model does not support retries.','The model supports retries.'))
     def test_chinese_negation(self):
