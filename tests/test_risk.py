@@ -14,6 +14,24 @@ import clearweave_check as literal
 def ids(a,b): return {f['risk_id'] for f in risk.assess(a,b)['findings']}
 
 class RiskTests(unittest.TestCase):
+    def test_timing_direction_and_counts(self):
+        for before, after, rid in [
+                ("Prespecified endpoint", "Retrospective endpoint", "R11"),
+                ("事后统计", "预注册统计", "R11"),
+                ("Higher error", "Lower error", "R12"),
+                ("三组", "四组", "R13"),
+                ("Six failures", "Four failures", "R13"),
+                ("Gain over CNN", "Gain over SVM", "R14"),
+                ("优于T8", "优于T7", "R14")]:
+            with self.subTest(before=before):
+                self.assertIn(rid, ids(before, after))
+                self.assertNotIn(rid, ids(before, before))
+
+    def test_repeated_comparator_and_opaque_regions(self):
+        self.assertNotIn("R14", ids("Gain over T7", "Gain over T7. No gain over T7."))
+        self.assertNotIn("R14", ids("Studied over time", "Studied later"))
+        self.assertFalse(ids("`post hoc higher six over T7`", "`lower two over T6`"))
+
     def test_english_negation(self):
         self.assertIn('R01',ids('The model does not support retries.','The model supports retries.'))
     def test_chinese_negation(self):

@@ -18,6 +18,14 @@ import clearweave_check as checker
 # Avoid treating "not only" as propositional negation. These are intentionally
 # limited cue inventories, not language parsers or a list of forbidden words.
 CUES = (
+    ("R11", "analysis_timing",
+     r"\b(?:pre[- ]?(?:specified|registered|planned)|post[- ]?hoc|retrospective(?:ly)?|exploratory|"
+     r"(?:before|after) (?:scoring|evaluation|unblinding|data collection))\b|预注册|预先指定|事后|探索性|回顾性", "CW03"),
+    ("R12", "direction",
+     r"\b(?:higher|lower|increased?|decreased?|more|fewer|less|outperformed|underperformed)\b|高于|低于|升高|降低|下降|上升", "CW04"),
+    ("R13", "written_count",
+     r"\b(?:zero|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b|"
+     r"[零一二三四五六七八九十两]+(?=[项组次例条个篇])", "CW04"),
     ("R01", "negation", r"\b(?:not(?!\s+only\b)|never|neither|without|cannot)\b|\b\w+n['’]t\b|(?:并未|並未|尚未|不能|不支持|没有|沒有|不得|无需|無需|未能|不需要)", "CW05"),
     ("R02", "uncertainty", r"\b(?:may|might|possibly|probably|approximately|suggests?|uncertain)\b|(?:可能|或许|或許|大约|大約|尚不确定|尚不確定|推测|推測)", "CW06"),
     ("R03", "obligation", r"\b(?:must|shall|should|required|optional|permitted|recommended)\b|(?:必须|必須|应当|應當|建议|建議|可以|可选|可選|允许|允許)", "CW06"),
@@ -39,8 +47,7 @@ def _visible(text: str) -> str:
     return "".join(chars)
 
 
-def _hits(text: str, pattern: re.Pattern[str]) -> list[dict]:
-    visible = _visible(text)
+def _hits(text: str, visible: str, pattern: re.Pattern[str]) -> list[dict]:
     result = []
     for match in pattern.finditer(visible):
         # Uppercase May followed by a date is probably the month, not modality.
@@ -102,8 +109,10 @@ def _binding_swaps(original: str, revision: str) -> list[dict]:
 
 def assess(original: str, revision: str) -> dict:
     findings = []
+    old_visible, new_visible = _visible(original), _visible(revision)
     for rid, category, pattern, cap in PATTERNS:
-        before, after = _hits(original, pattern), _hits(revision, pattern)
+        before = _hits(original, old_visible, pattern)
+        after = _hits(revision, new_visible, pattern)
         # Inventory, not merely total count: 'must' -> 'should' remains visible.
         a = Counter(h["cue"].casefold() for h in before)
         b = Counter(h["cue"].casefold() for h in after)
@@ -111,6 +120,17 @@ def assess(original: str, revision: str) -> dict:
             findings.append({"risk_id": rid, "capability": cap, "category": category,
                              "original": before, "revision": after,
                              "reason": "Cue inventory changed. Check the claim and its scope; a faithful paraphrase may also trigger this candidate."})
+    # A repeated baseline can be made explicit without changing the comparison.
+    # Compare sets of named anchors, leaving attachment to individual claims for review.
+    baseline = re.compile(r"(?i:\b(?:over|versus|vs\.?|compared (?:with|to)|relative to)\s+|相比于?|相较于?|优于|低于|高于)"
+                          r"(?P<name>[A-Z][A-Za-z]*[0-9][A-Za-z0-9-]*|[A-Z]{2,}[A-Za-z0-9-]*)(?![A-Za-z0-9_])")
+    def anchors(visible):
+        return sorted({match["name"] for match in baseline.finditer(visible)})
+    left, right = anchors(old_visible), anchors(new_visible)
+    if left != right:
+        findings.append({"risk_id": "R14", "capability": "CW04", "category": "named_comparator",
+                         "original": left, "revision": right,
+                         "reason": "Named comparison targets changed. Check the baseline for each estimate."})
     old = [s.literal for s in checker.collect_protected_spans(original) if s.kind == "number"]
     new = [s.literal for s in checker.collect_protected_spans(revision) if s.kind == "number"]
     if Counter(old) == Counter(new) and old != new:
